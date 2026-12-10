@@ -3,6 +3,7 @@ package oauth2githubapp
 import (
 	"crypto"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -46,7 +47,7 @@ func encodeRS256(h headerType, c claimsType, signer crypto.Signer) (string, erro
 	if err != nil {
 		return "", fmt.Errorf("encode claims error: %w", err)
 	}
-	sig, err := signPKCS1v15(header+"."+payload, crypto.SHA256, signer)
+	sig, err := signRS256(header+"."+payload, signer)
 	if err != nil {
 		return "", fmt.Errorf("sign error: %w", err)
 	}
@@ -61,12 +62,11 @@ func encodeBase64JSON(v any) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func signPKCS1v15(s string, hash crypto.Hash, signer crypto.Signer) (string, error) {
-	h := hash.New()
-	_, _ = h.Write([]byte(s))
-	sig, err := signer.Sign(rand.Reader, h.Sum(nil), hash)
+func signRS256(signingInput string, signer crypto.Signer) (string, error) {
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 	if err != nil {
-		return "", fmt.Errorf("pkcs1 v1.5 error: %w", err)
+		return "", fmt.Errorf("signer error: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(sig), nil
 }
