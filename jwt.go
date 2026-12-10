@@ -3,14 +3,14 @@ package oauth2githubapp
 import (
 	"crypto"
 	"crypto/rand"
-	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"time"
 )
 
-func newAppJWT(appID string, key *rsa.PrivateKey) (string, error) {
+func newAppJWT(appID string, signer crypto.Signer) (string, error) {
 	h := headerType{
 		Algorithm: "RS256",
 		Type:      "JWT",
@@ -20,7 +20,7 @@ func newAppJWT(appID string, key *rsa.PrivateKey) (string, error) {
 		Exp: time.Now().Add(3 * time.Minute).Unix(),
 		Iss: appID,
 	}
-	encoded, err := encodeRS256(h, c, key)
+	encoded, err := encodeRS256(h, c, signer)
 	if err != nil {
 		return "", fmt.Errorf("jwt encode error: %w", err)
 	}
@@ -38,7 +38,7 @@ type claimsType struct {
 	Iat int64  `json:"iat"` // the time the assertion was issued (seconds since Unix epoch)
 }
 
-func encodeRS256(h headerType, c claimsType, key *rsa.PrivateKey) (string, error) {
+func encodeRS256(h headerType, c claimsType, signer crypto.Signer) (string, error) {
 	header, err := encodeBase64JSON(&h)
 	if err != nil {
 		return "", fmt.Errorf("encode header error: %w", err)
@@ -47,7 +47,7 @@ func encodeRS256(h headerType, c claimsType, key *rsa.PrivateKey) (string, error
 	if err != nil {
 		return "", fmt.Errorf("encode claims error: %w", err)
 	}
-	sig, err := signPKCS1v15(header+"."+payload, crypto.SHA256, key)
+	sig, err := signRS256(header+"."+payload, signer)
 	if err != nil {
 		return "", fmt.Errorf("sign error: %w", err)
 	}
@@ -62,12 +62,11 @@ func encodeBase64JSON(v any) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func signPKCS1v15(s string, hash crypto.Hash, key *rsa.PrivateKey) (string, error) {
-	h := hash.New()
-	_, _ = h.Write([]byte(s))
-	sig, err := rsa.SignPKCS1v15(rand.Reader, key, hash, h.Sum(nil))
+func signRS256(signingInput string, signer crypto.Signer) (string, error) {
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := signer.Sign(rand.Reader, digest[:], crypto.SHA256)
 	if err != nil {
-		return "", fmt.Errorf("pkcs1 v1.5 error: %w", err)
+		return "", fmt.Errorf("signer error: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(sig), nil
 }

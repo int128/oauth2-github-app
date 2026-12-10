@@ -64,6 +64,22 @@ For [`github.com/shurcooL/githubv4`](https://github.com/shurcooL/githubv4) packa
 
 See also [example](example/main.go).
 
+## Sign a JWT with a key in a cloud KMS
+
+To sign a JWT without loading the private key into memory, set a `crypto.Signer` instead of the private key.
+The signer must sign a SHA-256 digest with RSASSA-PKCS1-v1_5.
+
+```go
+	cfg := oauth2githubapp.Config{
+		Signer:         signer,
+		AppID:          appID,
+		InstallationID: installationID,
+	}
+	client := oauth2.NewClient(ctx, cfg.TokenSource(ctx))
+```
+
+GitHub accepts either the App ID or the Client ID as `AppID`.
+
 ## GitHub Enterprise
 
 To set your GitHub Enterprise server,
