@@ -6,6 +6,7 @@ package oauth2githubapp
 
 import (
 	"context"
+	"crypto"
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
@@ -22,7 +23,15 @@ const defaultBaseURL = "https://api.github.com"
 
 // Config represents a config of GitHub App Installation
 type Config struct {
-	PrivateKey     *rsa.PrivateKey
+	// PrivateKey is the private key of GitHub App.
+	// Either PrivateKey or Signer must be set.
+	PrivateKey *rsa.PrivateKey
+
+	// Signer signs a JWT of GitHub App instead of PrivateKey.
+	// It must sign a SHA-256 digest with RSASSA-PKCS1-v1_5, such as a key in a cloud KMS.
+	// If both are set, Signer is used.
+	Signer crypto.Signer
+
 	AppID          string
 	InstallationID string
 
@@ -54,7 +63,11 @@ func (r tokenRefresher) Token() (*oauth2.Token, error) {
 //
 // See https://docs.github.com/en/developers/apps/authenticating-with-github-apps#authenticating-as-a-github-app
 func (c Config) Token(ctx context.Context) (*oauth2.Token, error) {
-	appJWT, err := newAppJWT(c.AppID, c.PrivateKey)
+	signer, err := c.signer()
+	if err != nil {
+		return nil, err
+	}
+	appJWT, err := newAppJWT(c.AppID, signer)
 	if err != nil {
 		return nil, fmt.Errorf("could not generate a jwt: %w", err)
 	}
@@ -67,6 +80,16 @@ func (c Config) Token(ctx context.Context) (*oauth2.Token, error) {
 		Expiry:      resp.ExpiresAt,
 		TokenType:   "token",
 	}, nil
+}
+
+func (c Config) signer() (crypto.Signer, error) {
+	if c.Signer != nil {
+		return c.Signer, nil
+	}
+	if c.PrivateKey != nil {
+		return c.PrivateKey, nil
+	}
+	return nil, fmt.Errorf("either PrivateKey or Signer must be set")
 }
 
 type tokenResponse struct {

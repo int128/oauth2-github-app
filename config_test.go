@@ -122,3 +122,48 @@ func TestConfig_Token(t *testing.T) {
 		t.Errorf("token.TokenType wants %s but was %s", w, token.AccessToken)
 	}
 }
+
+// fakeSigner hides the type of the private key, as a key in a cloud KMS does.
+type fakeSigner struct {
+	crypto.Signer
+}
+
+func TestConfig_Token_Signer(t *testing.T) {
+	privateKey, err := LoadPrivateKey("testdata/oauth2-github-app-test.2021-02-12.private-key.pem")
+	if err != nil {
+		t.Fatalf("could not load the private key: %s", err)
+	}
+
+	fakeGitHub := http.NewServeMux()
+	fakeGitHub.Handle("/app/installations/MyInstallationID/access_tokens", fakeCreateInstallationAccessToken{
+		t:         t,
+		publicKey: &privateKey.PublicKey,
+		appID:     "MyClientID",
+	})
+	fakeServer := httptest.NewServer(fakeGitHub)
+	defer fakeServer.Close()
+
+	cfg := Config{
+		AppID:          "MyClientID",
+		InstallationID: "MyInstallationID",
+		Signer:         fakeSigner{privateKey},
+		BaseURL:        fakeServer.URL,
+	}
+	token, err := cfg.Token(context.TODO())
+	if err != nil {
+		t.Fatalf("token error: %s", err)
+	}
+	if w := "ghs_16C7e42F292c6912E7710c838347Ae178B4a"; token.AccessToken != w {
+		t.Errorf("token.AccessToken wants %s but was %s", w, token.AccessToken)
+	}
+}
+
+func TestConfig_Token_NoKey(t *testing.T) {
+	cfg := Config{
+		AppID:          "MyAppID",
+		InstallationID: "MyInstallationID",
+	}
+	if _, err := cfg.Token(context.TODO()); err == nil {
+		t.Errorf("token wants an error but was nil")
+	}
+}
